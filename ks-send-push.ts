@@ -14,7 +14,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3';
 
-const NOTIFY_TYPES = ['love', 'chat', 'mood', 'todo', 'doodle'];
+const NOTIFY_TYPES = ['love', 'chat', 'mood', 'todo', 'doodle', 'seen'];
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
