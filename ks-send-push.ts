@@ -59,9 +59,12 @@ Deno.serve(async (req: Request) => {
   }
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
+  // New-style projects expose SUPABASE_SECRET_KEY; older ones expose
+  // SUPABASE_SERVICE_ROLE_KEY. Either bypasses RLS for these lookups.
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,
-    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+    Deno.env.get('SUPABASE_SECRET_KEY') ||
+      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
   );
 
   // The secret is the credential: no matching space, no push.
