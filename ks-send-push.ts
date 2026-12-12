@@ -59,42 +59,28 @@ Deno.serve(async (req: Request) => {
   }
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
-  // New-style projects expose SUPABASE_SECRET_KEYS (a JSON map of named
-  // secret keys); older ones expose SUPABASE_SERVICE_ROLE_KEY. Either
-  // bypasses RLS for these lookups.
-  let serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  // Lookups go through SECURITY DEFINER RPCs guarded by the space secret,
+  // using the public publishable key — no service key needed.
+  let publishableKey = 'sb_publishable_XUHylaW9L2Ll8Ye4FPaAbg_va-GTrkU';
   try {
-    const secretKeys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}');
-    const first = Array.isArray(secretKeys)
-      ? secretKeys[0]
-      : (secretKeys.default || Object.values(secretKeys)[0]);
-    if (typeof first === 'string' && first) serviceKey = first;
-  } catch { /* fall back to the legacy key above */ }
-  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, serviceKey);
+    const keys = JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') || '{}');
+    const first = Array.isArray(keys)
+      ? keys[0]
+      : (keys.default || Object.values(keys)[0]);
+    if (typeof first === 'string' && first) publishableKey = first;
+  } catch { /* keep the built-in public key */ }
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, publishableKey);
 
-  // The secret is the credential: no matching space, no push.
-  const { data: space, error: spaceError } = await supabase
-    .from('ks_spaces')
-    .select('id')
-    .eq('secret', secret)
-    .single();
-  if (spaceError || !space) return json({ error: 'space not found' }, 403);
-
-  // Sender must actually belong to the space.
-  const { data: sender } = await supabase
-    .from('ks_members')
-    .select('id')
-    .eq('space_id', space.id)
-    .eq('id', memberId)
-    .single();
-  if (!sender) return json({ error: 'sender not in space' }, 403);
-
+  // The secret is the credential: no matching space, no push. The RPC
+  // also checks the sender belongs to the space.
   const { data: subs, error: subsError } = await supabase
-    .from('ks_push_subscriptions')
-    .select('id, member_id, endpoint, keys, prefs')
-    .eq('space_id', space.id)
-    .neq('member_id', memberId);
-  if (subsError) return json({ error: 'lookup failed' }, 500);
+    .rpc('ks_push_targets', { p_secret: secret, p_member_id: memberId });
+  if (subsError) {
+    const msg = String(subsError.message || '');
+    if (msg.includes('space not found')) return json({ error: 'space not found' }, 403);
+    if (msg.includes('sender not in space')) return json({ error: 'sender not in space' }, 403);
+    return json({ error: 'lookup failed', detail: msg }, 500);
+  }
 
   const recipients: string[] = [];
   const deadEndpoints: string[] = [];
@@ -108,7 +94,7 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({ title, body, tag, url: './' }),
         { TTL: 60 * 60 * 24 },
       );
-      recipients.push(sub.member_id);
+      recipients.push(sub.memberId);
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;
       if (status === 404 || status === 410) deadEndpoints.push(sub.endpoint);
@@ -116,8 +102,9 @@ Deno.serve(async (req: Request) => {
   }
 
   if (deadEndpoints.length) {
-    await supabase.from('ks_push_subscriptions')
-      .delete().in('endpoint', deadEndpoints);
+    await supabase.rpc('ks_prune_push', {
+      p_secret: secret, p_endpoints: deadEndpoints,
+    });
   }
 
   return json({ recipients, sent: recipients.length });
