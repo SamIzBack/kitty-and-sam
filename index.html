@@ -79,6 +79,42 @@
         </div>
         <p id="love-status" class="love-status" aria-live="polite"></p>
 
+        <div class="card" id="countdown-card">
+          <h2>⏳ Countdown</h2>
+          <div id="countdown-body"></div>
+          <form id="countdown-form" hidden>
+            <label class="field">
+              <span>What are we counting down to?</span>
+              <input id="countdown-title" type="text" maxlength="80"
+                     placeholder="e.g. Seeing each other">
+            </label>
+            <label class="field">
+              <span>Date</span>
+              <input id="countdown-date" type="date">
+            </label>
+            <div class="btn-row">
+              <button type="submit" class="btn btn-primary">Save countdown</button>
+              <button type="button" id="countdown-clear" class="btn btn-secondary">Clear</button>
+              <button type="button" id="countdown-cancel" class="btn btn-secondary">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card" id="question-card">
+          <h2>💬 Question of the day</h2>
+          <p id="question-text" class="question-text"></p>
+          <div id="question-answers"></div>
+          <form id="question-form">
+            <label class="field">
+              <span>Your answer</span>
+              <textarea id="question-input" rows="3" maxlength="1000"
+                        placeholder="Write your answer…"></textarea>
+            </label>
+            <button type="submit" class="btn btn-primary">Answer</button>
+            <p class="fineprint">You will see each other's answers once you have both answered.</p>
+          </form>
+        </div>
+
         <div class="card">
           <h2>How are you feeling?</h2>
           <div id="mood-grid" class="mood-grid" role="group" aria-label="Your mood"></div>
@@ -111,9 +147,16 @@
             <button id="btn-clear" class="btn btn-chip btn-danger">Clear</button>
           </div>
           <p class="fineprint">Draw together live — lines appear on both phones as you draw.</p>
+          <button id="btn-save-gallery" class="btn btn-secondary">💾 Save to gallery</button>
         </div>
         <div class="doodle-wrap">
           <canvas id="doodle-canvas"></canvas>
+        </div>
+        <div class="card gallery-card">
+          <h2>🖼️ Our gallery</h2>
+          <p id="gallery-empty" class="empty-note">No saved doodles yet — draw something and tap “Save to gallery”.</p>
+          <div id="gallery-grid" class="gallery-grid"></div>
+          <p class="fineprint">Keeps the newest 40 doodles. Tap one to see it bigger.</p>
         </div>
       </section>
 
@@ -185,6 +228,17 @@
     <div id="love-overlay-emoji">💜</div>
     <div id="love-overlay-text"></div>
     <button id="love-overlay-close" class="btn btn-primary btn-big">💜</button>
+  </div>
+</div>
+
+<div id="gallery-overlay" hidden role="dialog" aria-label="Saved doodle">
+  <div class="gallery-overlay-inner">
+    <img id="gallery-overlay-img" alt="Saved doodle">
+    <p id="gallery-overlay-meta" class="fineprint"></p>
+    <div class="btn-row">
+      <button id="gallery-overlay-delete" class="btn btn-danger">Delete</button>
+      <button id="gallery-overlay-close" class="btn btn-primary">Close</button>
+    </div>
   </div>
 </div>
 

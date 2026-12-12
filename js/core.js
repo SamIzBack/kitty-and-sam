@@ -1,7 +1,7 @@
 // Kitty & Sam — pure core logic shared by the app and the node tests.
 // No DOM, no network: everything here is deterministic and unit-testable.
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 
 export const MOODS = [
   { id: 'happy',       emoji: '😊', label: 'Happy' },
@@ -27,9 +27,9 @@ export const LOVE_KINDS = {
 };
 
 // Notification event types a person can toggle in their own settings.
-export const NOTIFY_TYPES = ['love', 'chat', 'mood', 'todo', 'doodle', 'seen'];
+export const NOTIFY_TYPES = ['love', 'chat', 'mood', 'todo', 'doodle', 'seen', 'question'];
 
-export const DEFAULT_PREFS = { love: true, chat: true, mood: true, todo: true, doodle: true, seen: true };
+export const DEFAULT_PREFS = { love: true, chat: true, mood: true, todo: true, doodle: true, seen: true, question: true };
 
 export function normalisePrefs(prefs) {
   const out = { ...DEFAULT_PREFS };
@@ -256,4 +256,201 @@ export function seenState(messages, myId, partnerLastSeenAt) {
   const seen = !!partnerLastSeenAt &&
     new Date(partnerLastSeenAt).getTime() >= new Date(last.createdAt).getTime();
   return { messageId: last.id, seen };
+}
+
+// ---- v1.2 extras ----------------------------------------------------------
+
+// Mood auto-reset: a feeling older than 9 hours counts as cleared on both
+// phones. Pure timestamp check, so both sides agree without any server job;
+// the stored mood/timestamp are left untouched (setting a new mood just
+// overwrites them).
+export const MOOD_TTL_MS = 9 * 60 * 60 * 1000;
+
+export function effectiveMood(member, now = Date.now()) {
+  if (!member || !member.mood || !moodById(member.mood)) return null;
+  const t = Date.parse(member.moodUpdatedAt || '');
+  if (!Number.isFinite(t)) return null;
+  return now - t < MOOD_TTL_MS ? member.mood : null;
+}
+
+// Countdown to a shared date (e.g. next seeing each other).
+// atIso may be a date ('2026-12-25') or full ISO datetime.
+export function countdownParts(atIso, now = Date.now()) {
+  if (!atIso) return null;
+  const target = Date.parse(atIso.length === 10 ? atIso + 'T00:00:00' : atIso);
+  if (!Number.isFinite(target)) return null;
+  const diff = target - now;
+  const past = diff <= 0;
+  const abs = Math.abs(diff);
+  return {
+    past,
+    days: Math.floor(abs / 86400000),
+    hours: Math.floor((abs % 86400000) / 3600000),
+    minutes: Math.floor((abs % 3600000) / 60000),
+    totalMs: diff,
+  };
+}
+
+export function countdownLabel(atIso, now = Date.now()) {
+  const p = countdownParts(atIso, now);
+  if (!p) return '';
+  if (p.past) {
+    if (p.days === 0 && p.hours < 24) return 'It\'s today! 💜';
+    return p.days === 1 ? 'That was yesterday' : `That was ${p.days} days ago`;
+  }
+  const bits = [];
+  if (p.days > 0) bits.push(p.days === 1 ? '1 day' : `${p.days} days`);
+  if (p.hours > 0) bits.push(p.hours === 1 ? '1 hour' : `${p.hours} hours`);
+  if (p.days === 0 && p.hours === 0) {
+    bits.push(p.minutes <= 1 ? 'less than a minute' : `${p.minutes} minutes`);
+  }
+  return bits.join(', ') + ' to go';
+}
+
+// Daily question: one warm question per day, same on both phones, rotating
+// through the bank by calendar day so it does not repeat for ~3 months.
+export const QUESTIONS = [
+  'What is a small thing I do that always makes you smile?',
+  'If we had a whole free day together tomorrow, how would you spend it?',
+  'What is your favourite memory of us so far?',
+  'What song reminds you of me, and why?',
+  'What is one thing you are looking forward to doing with me?',
+  'When did you last think of me out of the blue? What set it off?',
+  'What is the best compliment you have ever had?',
+  'If we could teleport anywhere for tea tonight, where would we go?',
+  'What is something new you would like us to try together?',
+  'What does a perfect lazy Sunday look like to you?',
+  'Which of my habits do you secretly find cute?',
+  'What is a film you could watch with me again and again?',
+  'What is the kindest thing anyone has ever done for you?',
+  'If we won a modest bit of money, what would you treat us to first?',
+  'What is your go-to comfort food, and who makes it best?',
+  'What is one place from your childhood you would love to show me?',
+  'What makes you feel most loved: words, time, hugs, help, or gifts?',
+  'What is a tiny luxury that makes your day better?',
+  'Which season suits us best, and what would we be doing in it?',
+  'What is the funniest thing that has happened to you lately?',
+  'If you could relive one day with me, which day would it be?',
+  'What is something you are proud of this year?',
+  'What would our dream little home have in it?',
+  'What is a question you have always wanted to ask me?',
+  'How do you like to be cheered up when you are having a rough day?',
+  'What is your favourite photo of us, or of me?',
+  'If we had a pet together, what would it be and what would we call it?',
+  'What is the best meal we have ever shared?',
+  'What is one thing on your bucket list we could do together?',
+  'When do you feel closest to me?',
+  'What is a smell that instantly takes you somewhere happy?',
+  'What would you cook for me if you wanted to impress me?',
+  'Which of my messages have you read more than once?',
+  'What is something you wish people knew about you?',
+  'If we could have dinner with any two people, who would you pick?',
+  'What is your favourite way to spend an evening in?',
+  'What is a song you would put on a playlist for us?',
+  'What is the nicest thing I have said to you?',
+  'Where would you take me on a surprise day out?',
+  'What is one small goal you have for this month?',
+  'What did you think of me when we first met?',
+  'What is your idea of a perfect hug?',
+  'Which holiday would you love us to take one day?',
+  'What is something that always makes you laugh, however bad the day?',
+  'What is your favourite thing about your home town?',
+  'If we swapped phones for a day, what would surprise me most?',
+  'What is a book, show or game you wish I would try?',
+  'When were you last really, properly happy? What was happening?',
+  'What is one thing you would like more of in our chats?',
+  'What does love look like on an ordinary Tuesday to you?',
+  'What is your favourite time of day to talk to me?',
+  'Which of my quirks would you never change?',
+  'What is a treat you think you deserve this week?',
+  'If we could learn something together, what would it be?',
+  'What is the best advice you have ever been given?',
+  'What is a memory from school that still makes you grin?',
+  'How would you describe us to someone who has never met us?',
+  'What is one thing you are grateful for today?',
+  'What would a perfect birthday look like for you?',
+  'Which takeaway order says the most about you?',
+  'What is something you have changed your mind about over the years?',
+  'If you could send a message to yourself five years ago, what would it say?',
+  'What is your favourite sound in the world?',
+  'What is a small adventure we could have near home?',
+  'When I am not there, what do you miss most?',
+  'What is one thing you would like us to celebrate more often?',
+  'Which fictional couple do we remind you of, if any?',
+  'What is your dream job if money did not matter?',
+  'What is the best cup of tea or coffee you have ever had, and where?',
+  'What is something you do that you hope I notice?',
+  'If we had matching jumpers, what would be on them?',
+  'What is a place you feel completely at peace?',
+  'What is your favourite thing I wear?',
+  'How do you like your mornings to start?',
+  'What is one worry you would like to share with me today?',
+  'What is a childhood food you still love?',
+  'Which of our inside jokes is your favourite?',
+  'What would you do with an extra hour every day?',
+  'What is something beautiful you saw recently?',
+  'If we wrote a book about us, what would the title be?',
+  'What is your favourite way I say goodnight?',
+  'What is a skill you have that not many people know about?',
+  'Where is the furthest you have ever travelled, and what was it like?',
+  'What is one thing that would make this week better?',
+  'What do you think we are really good at as a couple?',
+  'If you could freeze one moment with me forever, which one?',
+  'What is your favourite thing to hear from me?',
+  'What is a tradition you would like us to start?',
+  'How has your taste in music changed over the years?',
+  'What is the loveliest view you have ever seen?',
+  'What is something you are looking forward to this year?',
+  'If we could only keep three photos, which would you choose?',
+  'What is one way I can support you better?',
+  'What made you smile today, however small?',
+];
+
+// Local calendar day key, e.g. '2026-12-12'. Both phones in the same
+// timezone agree; answers are stored against this key.
+export function dayKey(date = new Date()) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function questionForDay(key) {
+  const ms = Date.parse(key + 'T00:00:00Z');
+  if (!Number.isFinite(ms)) return QUESTIONS[0];
+  const dayNumber = Math.floor(ms / 86400000);
+  const idx = ((dayNumber % QUESTIONS.length) + QUESTIONS.length) % QUESTIONS.length;
+  return QUESTIONS[idx];
+}
+
+// Answers: {id, memberId, day, answer, createdAt, updatedAt}.
+// Reveal rule: you see your partner's answer only once you have answered.
+export function answersForDay(answers, day, myId) {
+  const todays = (answers || []).filter(a => a && a.day === day);
+  const mine = todays.find(a => a.memberId === myId) || null;
+  const partner = todays.find(a => a.memberId !== myId) || null;
+  return { mine, partner, partnerVisible: !!(mine && partner) };
+}
+
+export function mergeAnswers(existing, incoming) {
+  const byKey = new Map();
+  for (const a of [...(existing || []), ...(incoming || [])]) {
+    if (a && a.day && a.memberId) byKey.set(`${a.day}|${a.memberId}`, a);
+  }
+  return [...byKey.values()].sort((a, b) =>
+    a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
+}
+
+// Doodle gallery: saved snapshots, newest first, capped so storage and the
+// initial load stay small. Meta only here; images load on demand.
+export const GALLERY_CAP = 40;
+
+export function mergeGallery(existing, incoming) {
+  const byId = new Map();
+  for (const g of [...(existing || []), ...(incoming || [])]) {
+    if (g && g.id) byId.set(g.id, g);
+  }
+  return [...byId.values()]
+    .sort((a, b) => messageTime(b) - messageTime(a))
+    .slice(0, GALLERY_CAP);
 }

@@ -14,7 +14,7 @@
 import {
   generatePairingCode, normalisePairingCode, isValidPairingCode,
   mergeMessages, mergeStrokes, sortTodos, toggleTodo, uuid,
-  normalisePrefs, recipientsForEvent,
+  normalisePrefs, recipientsForEvent, GALLERY_CAP,
 } from './core.js';
 
 export class MockServer {
@@ -77,6 +77,9 @@ export class MockBackend {
       todos: sortTodos(space.todos),
       strokes: mergeStrokes([], space.strokes),
       pairingCode: space.pairingCode,
+      countdown: space.countdown || null,
+      answers: (space.answers || []).map(a => ({ ...a })),
+      gallery: (space.gallery || []).map(g => ({ ...g, image: undefined })),
     };
   }
 
@@ -90,6 +93,7 @@ export class MockBackend {
     const space = {
       id: spaceId, secret, pairingCode: code, codeCreatedBy: member.id,
       members: [member], messages: [], todos: [], strokes: [],
+      countdown: null, answers: [], gallery: [],
       pushSubs: [], createdAt: nowIso(),
     };
     this.server.spaces.set(spaceId, space);
@@ -162,6 +166,9 @@ export class MockBackend {
       todos: snap.todos.filter(t => after(t.updatedAt || t.createdAt)),
       strokes: snap.strokes.filter(s => after(s.createdAt)),
       pairingCode: snap.pairingCode,
+      countdown: snap.countdown,
+      answers: snap.answers,
+      gallery: snap.gallery,
     };
   }
 
@@ -182,6 +189,10 @@ export class MockBackend {
         else if (event.type === 'clear') h.onClear?.(event.by);
         else if (event.type === 'member') h.onMember?.(event.members);
         else if (event.type === 'seen') h.onSeen?.(event);
+        else if (event.type === 'countdown') h.onCountdown?.(event.countdown);
+        else if (event.type === 'answer') h.onAnswer?.(event.answer);
+        else if (event.type === 'gallery') h.onGallery?.(event.item);
+        else if (event.type === 'gallery-delete') h.onGalleryDelete?.(event.galleryId);
       },
     };
     this._listenerEntry = entry;
@@ -319,6 +330,64 @@ export class MockBackend {
     });
     this.server.pushLog.push({ spaceId: space.id, event, recipients, at: nowIso() });
     return { recipients };
+  }
+
+  async setCountdown(session, title, atIso) {
+    const space = this._space(session);
+    space.countdown = atIso
+      ? { title: (title || 'Seeing each other').slice(0, 80), at: atIso }
+      : null;
+    this.server.emit(space.id,
+      { type: 'countdown', countdown: space.countdown }, this.clientId);
+    return space.countdown;
+  }
+
+  async answerQuestion(session, day, answer) {
+    const space = this._space(session);
+    space.answers = space.answers || [];
+    let saved = space.answers.find(
+      a => a.day === day && a.memberId === session.memberId);
+    if (saved) {
+      saved.answer = answer.slice(0, 1000);
+      saved.updatedAt = nowIso();
+    } else {
+      saved = {
+        id: uuid(), memberId: session.memberId, day,
+        answer: answer.slice(0, 1000),
+        createdAt: nowIso(), updatedAt: nowIso(),
+      };
+      space.answers.push(saved);
+    }
+    this.server.emit(space.id, { type: 'answer', answer: { ...saved } }, this.clientId);
+    return { ...saved };
+  }
+
+  async saveGallery(session, imageDataUrl) {
+    const space = this._space(session);
+    space.gallery = space.gallery || [];
+    const item = {
+      id: uuid(), authorId: session.memberId,
+      image: imageDataUrl, createdAt: nowIso(),
+    };
+    space.gallery.unshift(item);
+    space.gallery = space.gallery.slice(0, GALLERY_CAP);
+    const meta = { id: item.id, authorId: item.authorId, createdAt: item.createdAt };
+    this.server.emit(space.id, { type: 'gallery', item: meta }, this.clientId);
+    return meta;
+  }
+
+  async deleteGallery(session, galleryId) {
+    const space = this._space(session);
+    space.gallery = (space.gallery || []).filter(g => g.id !== galleryId);
+    this.server.emit(space.id,
+      { type: 'gallery-delete', galleryId }, this.clientId);
+  }
+
+  async galleryImages(session, ids) {
+    const space = this._space(session);
+    return (space.gallery || [])
+      .filter(g => ids.includes(g.id))
+      .map(g => ({ id: g.id, image: g.image }));
   }
 
   async leaveSpace(session) {

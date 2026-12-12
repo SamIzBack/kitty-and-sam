@@ -6,6 +6,8 @@ import {
   normalisePrefs, mergeMessages, mergeStrokes, applyTodoEvent, sortTodos,
   unreadCount, timeAgo, escapeHtml, formatPairingCode, uuid,
   normalisePoint, denormalisePoint, serialiseStroke, seenState,
+  effectiveMood, countdownLabel, dayKey, questionForDay, answersForDay,
+  mergeAnswers, mergeGallery,
 } from './core.js';
 import { CONFIG } from './config.js';
 import { MockBackend, MockServer } from './mock-backend.js';
@@ -27,6 +29,10 @@ const state = {
   messages: [],
   todos: [],
   strokes: [],
+  countdown: null,
+  answers: [],
+  gallery: [],            // meta only; images cached below on demand
+  galleryImages: new Map(),
   pairingCode: null,
   prefs: normalisePrefs(JSON.parse(localStorage.getItem(LS.prefs) || 'null')),
   tab: 'home',
@@ -66,7 +72,8 @@ function makeBackend() {
   };
   for (const method of ['createSpace', 'joinSpace', 'regenerateCode', 'sendMessage',
     'setMood', 'setName', 'addTodo', 'toggleTodo', 'deleteTodo', 'addStroke',
-    'deleteStroke', 'clearDoodle', 'savePushSubscription', 'updatePrefs', 'leaveSpace']) {
+    'deleteStroke', 'clearDoodle', 'savePushSubscription', 'updatePrefs', 'leaveSpace',
+    'setCountdown', 'answerQuestion', 'saveGallery', 'deleteGallery']) {
     const orig = backend[method].bind(backend);
     backend[method] = async (...args) => { const r = await orig(...args); save(); return r; };
   }
@@ -116,7 +123,7 @@ function toast(text) {
 
 // ---------------------------------------------------------------- render
 function renderAll() {
-  renderHome(); renderChat(); renderTodos(); renderSettings(); drawDoodle(); renderBadge();
+  renderHome(); renderChat(); renderTodos(); renderSettings(); drawDoodle(); renderBadge(); renderGallery();
 }
 
 function renderHome() {
@@ -125,12 +132,12 @@ function renderHome() {
   const moodEl = $('#partner-mood');
   if (!p) {
     moodEl.textContent = 'Waiting for your partner to join…';
-  } else if (p.mood && moodById(p.mood)) {
-    const m = moodById(p.mood);
+  } else if (effectiveMood(p)) {
+    const m = moodById(effectiveMood(p));
     moodEl.innerHTML = `${m.emoji} ${escapeHtml(m.label)}` +
       (p.moodUpdatedAt ? `<span class="mood-when">${escapeHtml(p.name)} set this ${timeAgo(p.moodUpdatedAt)}</span>` : '');
   } else {
-    moodEl.textContent = `${p.name} hasn't set a mood yet`;
+    moodEl.textContent = `${p.name} hasn't set a mood` + (p.mood ? ' (last one cleared after 9 hours)' : ' yet');
   }
   $('#partner-presence').hidden = !(p && state.presence.includes(p.id));
 
@@ -138,11 +145,14 @@ function renderHome() {
   $('#pairing-box').hidden = !showPairing;
   if (showPairing) $('#pairing-code').textContent = formatPairingCode(state.pairingCode);
 
-  const myMood = me()?.mood;
+  const myMood = effectiveMood(me());
   $$('#mood-grid .mood-btn').forEach(btn => {
     btn.classList.toggle('selected', btn.dataset.mood === myMood);
     btn.setAttribute('aria-pressed', String(btn.dataset.mood === myMood));
   });
+
+  renderCountdown();
+  renderQuestion();
 
   const love = state.messages.filter(m => m.kind === 'love').slice(-5).reverse();
   $('#recent-love-card').hidden = love.length === 0;
@@ -211,6 +221,7 @@ const NOTIFY_LABELS = {
   todo: '✅ To-do list updates',
   doodle: '🎨 Doodle started',
   seen: '👀 Message seen',
+  question: '💬 Daily question answered',
 };
 
 function renderSettings() {
@@ -238,6 +249,9 @@ function applySnapshot(snap, { live = false } = {}) {
   state.todos = sortTodos(snap.todos?.length ? snap.todos : state.todos);
   if (snap.strokes) state.strokes = mergeStrokes(state.strokes, snap.strokes);
   if (snap.pairingCode !== undefined) state.pairingCode = snap.pairingCode;
+  if (snap.countdown !== undefined) state.countdown = snap.countdown;
+  if (snap.answers) state.answers = mergeAnswers(state.answers, snap.answers);
+  if (snap.gallery) state.gallery = mergeGallery(state.gallery, snap.gallery);
   for (const m of state.messages) setWatermark(m.createdAt);
   if (live) {
     for (const m of state.messages) {
@@ -330,6 +344,24 @@ function subscribe() {
     onStrokeDelete(strokeId) {
       state.strokes = state.strokes.filter(s => s.id !== strokeId);
       drawDoodle();
+    },
+    onCountdown(countdown) {
+      state.countdown = countdown;
+      renderCountdown();
+    },
+    onAnswer(answer) {
+      state.answers = mergeAnswers(state.answers, [answer]);
+      renderQuestion();
+    },
+    onGallery(item) {
+      state.gallery = mergeGallery(state.gallery, [item]);
+      renderGallery();
+      toast('A doodle was saved to your gallery 🖼️');
+    },
+    onGalleryDelete(galleryId) {
+      state.gallery = state.gallery.filter(g => g.id !== galleryId);
+      state.galleryImages.delete(galleryId);
+      renderGallery();
     },
     onClear() {
       state.strokes = [];
@@ -608,6 +640,212 @@ function initDoodle() {
   window.addEventListener('resize', drawDoodle);
 }
 
+
+// ---------------------------------------------------------------- v1.2 extras
+function renderCountdown() {
+  const body = $('#countdown-body');
+  if (!body) return;
+  const form = $('#countdown-form');
+  if (!form.hidden) return; // don't clobber while editing
+  const cd = state.countdown;
+  if (!cd || !cd.at) {
+    body.innerHTML = `<p class="countdown-unset">Nothing set yet. Pick a date you are
+      both looking forward to — next time you see each other, maybe?</p>
+      <button id="countdown-edit" class="btn btn-secondary">Set a countdown</button>`;
+  } else {
+    const when = new Date(cd.at).toLocaleDateString('en-GB',
+      { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    body.innerHTML = `<div class="countdown-big">${escapeHtml(countdownLabel(cd.at))}</div>
+      <p class="countdown-title">${escapeHtml(cd.title || 'Seeing each other')} · ${escapeHtml(when)}</p>
+      <button id="countdown-edit" class="btn btn-secondary">Change</button>`;
+  }
+  $('#countdown-edit')?.addEventListener('click', () => {
+    $('#countdown-title').value = state.countdown?.title || '';
+    $('#countdown-date').value = state.countdown?.at
+      ? String(state.countdown.at).slice(0, 10) : '';
+    form.hidden = false;
+    body.innerHTML = '';
+  });
+}
+
+function renderQuestion() {
+  const textEl = $('#question-text');
+  if (!textEl || !state.session) return;
+  const day = dayKey();
+  textEl.textContent = questionForDay(day);
+  const { mine, partner: theirs, partnerVisible } =
+    answersForDay(state.answers, day, state.session.memberId);
+  const partnerName = partner()?.name || 'Your partner';
+  let html = '';
+  if (mine) {
+    html += `<div class="answer-box"><span class="answer-who">You</span>${escapeHtml(mine.answer)}</div>`;
+  }
+  if (partnerVisible) {
+    html += `<div class="answer-box"><span class="answer-who">${escapeHtml(partnerName)}</span>${escapeHtml(theirs.answer)}</div>`;
+  } else if (theirs && !mine) {
+    html += `<p class="answer-waiting">${escapeHtml(partnerName)} has answered — answer to see theirs 💜</p>`;
+  } else if (mine && !theirs) {
+    html += `<p class="answer-waiting">Waiting for ${escapeHtml(partnerName)} to answer…</p>`;
+  }
+  $('#question-answers').innerHTML = html;
+  const input = $('#question-input');
+  if (document.activeElement !== input) input.value = mine?.answer || '';
+  $('#question-form button[type=submit]').textContent =
+    mine ? 'Update my answer' : 'Answer';
+}
+
+function galleryDateLabel(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) +
+    ' · ' + d.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit' });
+}
+
+function renderGallery() {
+  const grid = $('#gallery-grid');
+  if (!grid || !state.session) return;
+  $('#gallery-empty').hidden = state.gallery.length > 0;
+  grid.innerHTML = state.gallery.map(g => {
+    const img = state.galleryImages.get(g.id);
+    const who = g.authorId === state.session.memberId
+      ? 'You' : (partner()?.name || 'Partner');
+    return `<button class="gallery-item" data-gallery="${g.id}"
+        aria-label="Saved doodle by ${escapeHtml(who)}">
+      ${img ? `<img src="${img}" alt="">` : '<span class="gallery-when">🎨 loading…</span>'}
+      <span class="gallery-when">${escapeHtml(who)} · ${escapeHtml(galleryDateLabel(g.createdAt))}</span>
+    </button>`;
+  }).join('');
+}
+
+let galleryLoading = false;
+async function loadGalleryImages() {
+  if (!state.session || galleryLoading) return;
+  const missing = state.gallery
+    .filter(g => !state.galleryImages.has(g.id)).map(g => g.id);
+  if (!missing.length) { renderGallery(); return; }
+  galleryLoading = true;
+  try {
+    const rows = await state.backend.galleryImages(state.session, missing);
+    for (const row of rows || []) state.galleryImages.set(row.id, row.image);
+  } catch { /* gallery images retry next time the tab opens */ }
+  galleryLoading = false;
+  renderGallery();
+}
+
+// Snapshot the current doodle at a modest size so gallery storage and
+// mobile data stay small (440px wide JPEG, white background).
+function doodleSnapshot() {
+  const w = 440;
+  const h = Math.round(w * 1.15);
+  const off = document.createElement('canvas');
+  off.width = w; off.height = h;
+  const ctx = off.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  for (const stroke of state.strokes) {
+    if (stroke.erase) {
+      // Eraser on a white snapshot = paint white.
+      drawStroke(ctx, { ...stroke, erase: false, color: '#ffffff' }, w, h);
+    } else {
+      drawStroke(ctx, stroke, w, h);
+    }
+  }
+  return off.toDataURL('image/jpeg', 0.72);
+}
+
+let galleryOverlayId = null;
+function initExtras() {
+  $('#countdown-cancel').addEventListener('click', () => {
+    $('#countdown-form').hidden = true;
+    renderCountdown();
+  });
+  $('#countdown-clear').addEventListener('click', async () => {
+    try {
+      state.countdown = await state.backend.setCountdown(state.session, null, null);
+      $('#countdown-form').hidden = true;
+      renderCountdown();
+      toast('Countdown cleared');
+    } catch { toast('Could not clear — check your connection.'); }
+  });
+  $('#countdown-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const date = $('#countdown-date').value;
+    if (!date) { toast('Pick a date first'); return; }
+    const title = $('#countdown-title').value.trim() || 'Seeing each other';
+    try {
+      state.countdown = await state.backend.setCountdown(
+        state.session, title, date + 'T00:00:00');
+      $('#countdown-form').hidden = true;
+      renderCountdown();
+      toast('Countdown set ⏳');
+    } catch { toast('Could not save — check your connection.'); }
+  });
+
+  $('#question-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = $('#question-input').value.trim();
+    if (!text) return;
+    const day = dayKey();
+    const already = answersForDay(state.answers, day, state.session.memberId).mine;
+    try {
+      const saved = await state.backend.answerQuestion(state.session, day, text);
+      state.answers = mergeAnswers(state.answers, [saved]);
+      renderQuestion();
+      if (!already) {
+        notifyPartner('question', 'Kitty & Sam 💬',
+          `${me()?.name || 'Your partner'} answered today's question — answer to see theirs`,
+          'question');
+      }
+      toast('Answer saved 💜');
+    } catch { toast('Could not save your answer — check your connection.'); }
+  });
+
+  $('#btn-save-gallery').addEventListener('click', async () => {
+    if (!state.strokes.length) { toast('Draw something first 🎨'); return; }
+    try {
+      const image = doodleSnapshot();
+      const item = await state.backend.saveGallery(state.session, image);
+      state.galleryImages.set(item.id, image);
+      state.gallery = mergeGallery(state.gallery, [item]);
+      renderGallery();
+      toast('Saved to your gallery 🖼️');
+    } catch { toast('Could not save — check your connection.'); }
+  });
+
+  $('#gallery-grid').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-gallery]');
+    if (!btn) return;
+    galleryOverlayId = btn.dataset.gallery;
+    if (!state.galleryImages.has(galleryOverlayId)) await loadGalleryImages();
+    const img = state.galleryImages.get(galleryOverlayId);
+    if (!img) { toast('That doodle could not load — try again.'); return; }
+    const item = state.gallery.find(g => g.id === galleryOverlayId);
+    const who = item?.authorId === state.session.memberId
+      ? 'You' : (partner()?.name || 'Partner');
+    $('#gallery-overlay-img').src = img;
+    $('#gallery-overlay-meta').textContent =
+      `${who} · ${item ? galleryDateLabel(item.createdAt) : ''}`;
+    $('#gallery-overlay').hidden = false;
+  });
+  $('#gallery-overlay-close').addEventListener('click', () => {
+    $('#gallery-overlay').hidden = true;
+  });
+  $('#gallery-overlay-delete').addEventListener('click', async () => {
+    if (!galleryOverlayId) return;
+    if (!confirm('Delete this saved doodle for both of you?')) return;
+    try {
+      await state.backend.deleteGallery(state.session, galleryOverlayId);
+      state.gallery = state.gallery.filter(g => g.id !== galleryOverlayId);
+      state.galleryImages.delete(galleryOverlayId);
+      $('#gallery-overlay').hidden = true;
+      renderGallery();
+      toast('Doodle deleted');
+    } catch { toast('Could not delete — check your connection.'); }
+  });
+
+  // Keep countdown + mood expiry honest while the app sits open.
+  setInterval(() => { if (state.session) renderHome(); }, 60000);
+}
+
 // ---------------------------------------------------------------- push
 function urlBase64ToUint8Array(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -820,7 +1058,7 @@ function switchTab(tab) {
     $(`#view-${name}`).hidden = name !== tab;
   }
   if (tab === 'chat') { markChatRead(); renderChat(); }
-  if (tab === 'doodle') requestAnimationFrame(drawDoodle);
+  if (tab === 'doodle') { requestAnimationFrame(drawDoodle); loadGalleryImages(); }
   if (tab === 'settings') { renderSettings(); refreshPushStatus(); }
   renderBadge();
 }
@@ -915,6 +1153,7 @@ function init() {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 
   initDoodle();
+  initExtras();
   initSettings();
   initOnboarding();
   renderInstallHelp();

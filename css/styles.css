@@ -275,3 +275,57 @@ input { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .love-overlay-inner, #love-overlay-emoji, .floating-heart { animation: none; }
 }
+
+/* ---------- v1.2 extras ---------- */
+.field textarea {
+  width: 100%; padding: 14px; border: 2px solid var(--purple-soft);
+  border-radius: 14px; background: #fff; color: var(--ink);
+  font: inherit; resize: vertical;
+}
+.field textarea:focus { outline: none; border-color: var(--purple); }
+.countdown-big {
+  font-size: 1.7rem; font-weight: 800; color: var(--purple-dark);
+  text-align: center; margin: 6px 0 2px;
+}
+.countdown-title { text-align: center; color: var(--ink-soft); margin: 0 0 10px; }
+.countdown-unset { color: var(--ink-soft); margin: 0 0 10px; }
+.question-text { font-size: 1.12rem; font-weight: 600; margin: 0 0 12px; }
+.answer-box {
+  background: var(--cream-2); border-radius: 14px; padding: 12px 14px;
+  margin-bottom: 10px; overflow-wrap: anywhere;
+}
+.answer-box .answer-who {
+  display: block; font-size: 0.85rem; font-weight: 700;
+  color: var(--purple-dark); margin-bottom: 3px;
+}
+.answer-waiting { color: var(--ink-soft); margin: 0 0 10px; }
+.gallery-card { margin-top: 14px; }
+.gallery-grid {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+}
+.gallery-item {
+  border: none; background: #fff; border-radius: 12px; padding: 0;
+  box-shadow: var(--shadow); overflow: hidden; text-align: center;
+  min-height: 44px;
+}
+.gallery-item img {
+  display: block; width: 100%; aspect-ratio: 1 / 1.15; object-fit: cover;
+  background: #fff;
+}
+.gallery-item .gallery-when {
+  display: block; font-size: 0.75rem; color: var(--ink-soft); padding: 5px 2px;
+}
+#btn-save-gallery { margin-top: 8px; }
+#gallery-overlay {
+  position: fixed; inset: 0; z-index: 50;
+  background: rgba(61, 44, 82, 0.55);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.gallery-overlay-inner {
+  background: var(--cream); border-radius: 24px; padding: 18px;
+  text-align: center; max-width: 420px; width: 100%;
+}
+.gallery-overlay-inner img {
+  width: 100%; border-radius: 14px; background: #fff; display: block;
+}
+.gallery-overlay-inner .btn-row { justify-content: center; margin-top: 10px; }

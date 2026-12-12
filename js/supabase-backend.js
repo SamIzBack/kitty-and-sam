@@ -114,8 +114,12 @@ export class SupabaseBackend {
         else if (type === 'clear') h.onClear?.(payload.by);
         else if (type === 'member') h.onMember?.(payload.members);
         else if (type === 'seen') h.onSeen?.(payload);
+        else if (type === 'countdown') h.onCountdown?.(payload.countdown);
+        else if (type === 'answer') h.onAnswer?.(payload.answer);
+        else if (type === 'gallery') h.onGallery?.(payload.item);
+        else if (type === 'gallery-delete') h.onGalleryDelete?.(payload.galleryId);
       };
-      for (const type of ['message', 'mood', 'todo', 'todo-delete', 'stroke', 'stroke-delete', 'clear', 'member', 'seen']) {
+      for (const type of ['message', 'mood', 'todo', 'todo-delete', 'stroke', 'stroke-delete', 'clear', 'member', 'seen', 'countdown', 'answer', 'gallery', 'gallery-delete']) {
         channel.on('broadcast', { event: type }, route(type));
       }
       channel.on('presence', { event: 'sync' }, () => {
@@ -278,6 +282,48 @@ export class SupabaseBackend {
     }
   }
 
+  async setCountdown(session, title, atIso) {
+    const countdown = await this._rpc('ks_set_countdown', {
+      p_secret: session.secret, p_member_id: session.memberId,
+      p_title: title || null, p_at: atIso || null,
+    });
+    this._broadcast('countdown', { countdown });
+    return countdown;
+  }
+
+  async answerQuestion(session, day, answer) {
+    const saved = await this._rpc('ks_answer_question', {
+      p_secret: session.secret, p_member_id: session.memberId,
+      p_day: day, p_answer: answer,
+    });
+    this._broadcast('answer', { answer: saved });
+    return saved;
+  }
+
+  async saveGallery(session, imageDataUrl) {
+    const item = await this._rpc('ks_save_doodle', {
+      p_secret: session.secret, p_member_id: session.memberId,
+      p_image: imageDataUrl,
+    });
+    this._broadcast('gallery', { item });
+    return item;
+  }
+
+  async deleteGallery(session, galleryId) {
+    await this._rpc('ks_delete_gallery', {
+      p_secret: session.secret, p_member_id: session.memberId,
+      p_gallery_id: galleryId,
+    });
+    this._broadcast('gallery-delete', { galleryId });
+  }
+
+  async galleryImages(session, ids) {
+    if (!ids?.length) return [];
+    return this._rpc('ks_gallery_images', {
+      p_secret: session.secret, p_ids: ids,
+    });
+  }
+
   async leaveSpace(session) {
     await this._rpc('ks_leave', {
       p_secret: session.secret, p_member_id: session.memberId,
@@ -294,6 +340,10 @@ function normaliseState(data) {
     todos: data?.todos || [],
     strokes: data?.strokes || [],
     pairingCode: data?.pairing_code ?? null,
+    // undefined when the v1.2 migration has not been run yet: keep local.
+    countdown: data && 'countdown' in data ? data.countdown : undefined,
+    answers: data?.answers || [],
+    gallery: data?.gallery || [],
   };
 }
 
