@@ -59,13 +59,18 @@ Deno.serve(async (req: Request) => {
   }
   webpush.setVapidDetails(vapidSubject, vapidPublic, vapidPrivate);
 
-  // New-style projects expose SUPABASE_SECRET_KEY; older ones expose
-  // SUPABASE_SERVICE_ROLE_KEY. Either bypasses RLS for these lookups.
-  const supabase = createClient(
-    Deno.env.get('SUPABASE_URL')!,
-    Deno.env.get('SUPABASE_SECRET_KEY') ||
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-  );
+  // New-style projects expose SUPABASE_SECRET_KEYS (a JSON map of named
+  // secret keys); older ones expose SUPABASE_SERVICE_ROLE_KEY. Either
+  // bypasses RLS for these lookups.
+  let serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  try {
+    const secretKeys = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') || '{}');
+    const first = Array.isArray(secretKeys)
+      ? secretKeys[0]
+      : (secretKeys.default || Object.values(secretKeys)[0]);
+    if (typeof first === 'string' && first) serviceKey = first;
+  } catch { /* fall back to the legacy key above */ }
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, serviceKey);
 
   // The secret is the credential: no matching space, no push.
   const { data: space, error: spaceError } = await supabase
