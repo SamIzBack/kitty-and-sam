@@ -6,7 +6,7 @@
 // Note: on iPhone, push only works when the app has been added to the Home
 // Screen (iOS 16.4+). The Settings screen explains this in plain words.
 
-const CACHE_VERSION = 'ks-v1';
+const CACHE_VERSION = 'ks-v2';
 const SHELL = [
   './',
   './index.html',

@@ -5,7 +5,7 @@ import {
   APP_VERSION, MOODS, moodById, LOVE_KINDS, NOTIFY_TYPES,
   normalisePrefs, mergeMessages, mergeStrokes, applyTodoEvent, sortTodos,
   unreadCount, timeAgo, escapeHtml, formatPairingCode, uuid,
-  normalisePoint, denormalisePoint, serialiseStroke,
+  normalisePoint, denormalisePoint, serialiseStroke, seenState,
 } from './core.js';
 import { CONFIG } from './config.js';
 import { MockBackend, MockServer } from './mock-backend.js';
@@ -157,6 +157,11 @@ function renderHome() {
 function renderChat() {
   const list = $('#chat-list');
   const wasNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 160;
+  const receipt = state.session
+    ? seenState(state.messages, state.session.memberId, partner()?.lastSeenAt)
+    : null;
+  const receiptHtml = (m) => (receipt && m.id === receipt.messageId)
+    ? `<span class="bubble-receipt">${receipt.seen ? 'Seen ✓✓' : 'Sent ✓'}</span>` : '';
   list.innerHTML = state.messages.map(m => {
     const mine = m.senderId === state.session.memberId;
     if (m.kind === 'love') {
@@ -164,10 +169,10 @@ function renderChat() {
       const text = mine ? `You sent a ${kind.label.toLowerCase()} ${kind.emoji}`
                         : `${partner()?.name || 'Partner'} ${kind.verb} ${kind.emoji}`;
       return `<div class="bubble love${mine ? ' mine' : ''}${m.pending ? ' pending' : ''}">${escapeHtml(text)}
-        <span class="bubble-when">${timeAgo(m.createdAt)}</span></div>`;
+        <span class="bubble-when">${timeAgo(m.createdAt)}</span>${receiptHtml(m)}</div>`;
     }
     return `<div class="bubble${mine ? ' mine' : ''}${m.pending ? ' pending' : ''}">${escapeHtml(m.body || '')}
-      <span class="bubble-when">${timeAgo(m.createdAt)}</span></div>`;
+      <span class="bubble-when">${timeAgo(m.createdAt)}</span>${receiptHtml(m)}</div>`;
   }).join('') || '<p class="empty-note">No messages yet — say hello 💜</p>';
   if (wasNearBottom || state.tab === 'chat') {
     requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
@@ -205,6 +210,7 @@ const NOTIFY_LABELS = {
   mood: '😊 Mood changes',
   todo: '✅ To-do list updates',
   doodle: '🎨 Doodle started',
+  seen: '👀 Message seen',
 };
 
 function renderSettings() {
@@ -308,6 +314,11 @@ function subscribe() {
       state.members = members;
       renderAll();
     },
+    onSeen({ memberId, lastSeenAt }) {
+      state.members = state.members.map(m =>
+        m.id === memberId ? { ...m, lastSeenAt } : m);
+      renderChat();
+    },
     onTodo(event) {
       state.todos = applyTodoEvent(state.todos, event);
       renderTodos();
@@ -328,10 +339,27 @@ function subscribe() {
   });
 }
 
+let lastMarkedSeenFor = null;
 function markChatRead() {
+  const prevRead = state.lastRead;
   state.lastRead = new Date().toISOString();
   localStorage.setItem(LS.lastRead, state.lastRead);
   renderBadge();
+  if (!state.session || !state.backend?.markSeen) return;
+  const partnerMsgs = state.messages.filter(
+    m => m.senderId !== state.session.memberId && !m.pending);
+  if (!partnerMsgs.length) return;
+  const latest = partnerMsgs[partnerMsgs.length - 1];
+  if (lastMarkedSeenFor === latest.id) return;
+  const firstTimeSeeing = !prevRead ||
+    new Date(latest.createdAt).getTime() > new Date(prevRead).getTime();
+  lastMarkedSeenFor = latest.id;
+  state.backend.markSeen(state.session).then(() => {
+    if (firstTimeSeeing) {
+      notifyPartner('seen', 'Kitty & Sam 👀',
+        `${state.session.name || 'Your partner'} saw your message`, 'seen');
+    }
+  }).catch(() => { lastMarkedSeenFor = null; });
 }
 
 // ---------------------------------------------------------------- actions

@@ -113,8 +113,9 @@ export class SupabaseBackend {
         else if (type === 'stroke-delete') h.onStrokeDelete?.(payload.strokeId);
         else if (type === 'clear') h.onClear?.(payload.by);
         else if (type === 'member') h.onMember?.(payload.members);
+        else if (type === 'seen') h.onSeen?.(payload);
       };
-      for (const type of ['message', 'mood', 'todo', 'todo-delete', 'stroke', 'stroke-delete', 'clear', 'member']) {
+      for (const type of ['message', 'mood', 'todo', 'todo-delete', 'stroke', 'stroke-delete', 'clear', 'member', 'seen']) {
         channel.on('broadcast', { event: type }, route(type));
       }
       channel.on('presence', { event: 'sync' }, () => {
@@ -159,6 +160,14 @@ export class SupabaseBackend {
     });
     this._broadcast('message', { message });
     return message;
+  }
+
+  async markSeen(session) {
+    const at = await this._rpc('ks_mark_seen', {
+      p_secret: session.secret, p_member_id: session.memberId,
+    });
+    this._broadcast('seen', { memberId: session.memberId, lastSeenAt: at });
+    return at;
   }
 
   async setMood(session, moodId) {

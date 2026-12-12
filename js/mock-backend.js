@@ -86,7 +86,7 @@ export class MockBackend {
     const secret = uuid() + uuid().replaceAll('-', '');
     let code = generatePairingCode();
     while (this.server.byCode.has(code)) code = generatePairingCode();
-    const member = { id: uuid(), name: name || 'Sam', mood: null, moodUpdatedAt: null, prefs: normalisePrefs(null) };
+    const member = { id: uuid(), name: name || 'Sam', mood: null, moodUpdatedAt: null, lastSeenAt: null, prefs: normalisePrefs(null) };
     const space = {
       id: spaceId, secret, pairingCode: code, codeCreatedBy: member.id,
       members: [member], messages: [], todos: [], strokes: [],
@@ -111,7 +111,7 @@ export class MockBackend {
       err.code = 'expired';
       throw err;
     }
-    const member = { id: uuid(), name: name || 'Kitty', mood: null, moodUpdatedAt: null, prefs: normalisePrefs(null) };
+    const member = { id: uuid(), name: name || 'Kitty', mood: null, moodUpdatedAt: null, lastSeenAt: null, prefs: normalisePrefs(null) };
     if (space.members.length >= 2) {
       // A regenerated code lets the partner re-pair a new phone: the slot
       // that did not create the code is replaced.
@@ -181,6 +181,7 @@ export class MockBackend {
         else if (event.type === 'stroke-delete') h.onStrokeDelete?.(event.strokeId);
         else if (event.type === 'clear') h.onClear?.(event.by);
         else if (event.type === 'member') h.onMember?.(event.members);
+        else if (event.type === 'seen') h.onSeen?.(event);
       },
     };
     this._listenerEntry = entry;
@@ -205,6 +206,17 @@ export class MockBackend {
     space.messages.push(message);
     this.server.emit(space.id, { type: 'message', message }, this.clientId);
     return { ...message };
+  }
+
+  async markSeen(session) {
+    const space = this._space(session);
+    const member = space.members.find(m => m.id === session.memberId);
+    if (!member) throw new Error('Member not found');
+    member.lastSeenAt = nowIso();
+    this.server.emit(space.id,
+      { type: 'seen', memberId: session.memberId, lastSeenAt: member.lastSeenAt },
+      this.clientId);
+    return member.lastSeenAt;
   }
 
   async setMood(session, moodId) {

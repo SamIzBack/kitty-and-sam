@@ -1,7 +1,7 @@
 // Kitty & Sam — pure core logic shared by the app and the node tests.
 // No DOM, no network: everything here is deterministic and unit-testable.
 
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 export const MOODS = [
   { id: 'happy',       emoji: '😊', label: 'Happy' },
@@ -27,9 +27,9 @@ export const LOVE_KINDS = {
 };
 
 // Notification event types a person can toggle in their own settings.
-export const NOTIFY_TYPES = ['love', 'chat', 'mood', 'todo', 'doodle'];
+export const NOTIFY_TYPES = ['love', 'chat', 'mood', 'todo', 'doodle', 'seen'];
 
-export const DEFAULT_PREFS = { love: true, chat: true, mood: true, todo: true, doodle: true };
+export const DEFAULT_PREFS = { love: true, chat: true, mood: true, todo: true, doodle: true, seen: true };
 
 export function normalisePrefs(prefs) {
   const out = { ...DEFAULT_PREFS };
@@ -245,4 +245,15 @@ export function escapeHtml(s) {
   return String(s ?? '')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+
+// Read receipts: the last message I sent, and whether my partner's
+// lastSeenAt has reached it. Returns { messageId, seen } or null.
+export function seenState(messages, myId, partnerLastSeenAt) {
+  const mine = (messages || []).filter(m => m.senderId === myId && !m.pending);
+  if (!mine.length) return null;
+  const last = mine[mine.length - 1];
+  const seen = !!partnerLastSeenAt &&
+    new Date(partnerLastSeenAt).getTime() >= new Date(last.createdAt).getTime();
+  return { messageId: last.id, seen };
 }
