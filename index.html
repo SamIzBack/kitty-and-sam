@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kitty &amp; Sam</title>
+<meta name="description" content="A private little space for two: love, moods, chat, doodles and to-dos.">
+<meta name="theme-color" content="#7c5db0">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Kitty &amp; Sam">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- First run / pairing -->
+  <section id="view-onboard" class="view" hidden>
+    <div class="onboard-card">
+      <img class="onboard-icon" src="icons/icon-192.png" alt="" width="96" height="96">
+      <h1>Kitty &amp; Sam</h1>
+      <p class="tagline">A private little space for two — love, moods, chat, doodles and to-dos.</p>
+
+      <label class="field">
+        <span>Your name</span>
+        <input id="onboard-name" type="text" autocomplete="name" maxlength="30" placeholder="e.g. Sam">
+      </label>
+
+      <div class="onboard-actions">
+        <button id="btn-create" class="btn btn-primary btn-big">Create our space</button>
+        <div class="or-row"><span>or</span></div>
+        <label class="field">
+          <span>Pairing code from your partner</span>
+          <input id="onboard-code" type="text" inputmode="text" autocapitalize="characters"
+                 autocomplete="off" maxlength="8" placeholder="ABC-234">
+        </label>
+        <button id="btn-join" class="btn btn-secondary btn-big">Join with code</button>
+      </div>
+      <p id="onboard-error" class="error" role="alert" hidden></p>
+      <p class="fineprint">Only the two of you can get in: one of you creates the space,
+        the other joins with the pairing code. Nobody else can read your messages.</p>
+    </div>
+  </section>
+
+  <!-- Main shell -->
+  <div id="shell" hidden>
+    <header id="topbar">
+      <div class="topbar-title">💜 Kitty &amp; Sam</div>
+      <div id="conn-status" class="conn" title="Connection">
+        <span id="conn-dot" class="conn-dot"></span><span id="conn-text">Connecting…</span>
+      </div>
+    </header>
+
+    <main id="views">
+      <!-- Home -->
+      <section id="view-home" class="view">
+        <div class="card partner-card">
+          <div class="partner-head">
+            <span id="partner-name">Your partner</span>
+            <span id="partner-presence" class="presence" hidden>● online now</span>
+          </div>
+          <div id="partner-mood" class="partner-mood">Waiting for your partner to join…</div>
+          <div id="pairing-box" class="pairing-box" hidden>
+            <p>Share this pairing code so they can join:</p>
+            <div class="pairing-code" id="pairing-code">———</div>
+            <button id="btn-copy-code" class="btn btn-secondary">Copy code</button>
+            <p class="fineprint">The code works once. You can make a fresh one in Settings.</p>
+          </div>
+        </div>
+
+        <div class="love-row" role="group" aria-label="Send love">
+          <button class="love-btn" data-love="hug"><span class="love-emoji">🤗</span><span>Hug</span></button>
+          <button class="love-btn" data-love="kiss"><span class="love-emoji">💋</span><span>Kiss</span></button>
+          <button class="love-btn" data-love="heart"><span class="love-emoji">💜</span><span>Heart</span></button>
+        </div>
+        <p id="love-status" class="love-status" aria-live="polite"></p>
+
+        <div class="card">
+          <h2>How are you feeling?</h2>
+          <div id="mood-grid" class="mood-grid" role="group" aria-label="Your mood"></div>
+        </div>
+
+        <div class="card" id="recent-love-card" hidden>
+          <h2>Recent love</h2>
+          <ul id="recent-love" class="recent-love"></ul>
+        </div>
+      </section>
+
+      <!-- Chat -->
+      <section id="view-chat" class="view view-chat" hidden>
+        <div id="chat-list" class="chat-list" aria-live="polite"></div>
+        <form id="chat-form" class="chat-form">
+          <input id="chat-input" type="text" maxlength="1000" autocomplete="off"
+                 placeholder="Message…" aria-label="Message">
+          <button type="submit" class="btn btn-primary">Send</button>
+        </form>
+      </section>
+
+      <!-- Doodle -->
+      <section id="view-doodle" class="view" hidden>
+        <div class="doodle-tools">
+          <div id="doodle-colors" class="doodle-colors" role="group" aria-label="Pen colour"></div>
+          <div class="doodle-tool-row">
+            <div id="doodle-sizes" class="doodle-sizes" role="group" aria-label="Brush size"></div>
+            <button id="btn-eraser" class="btn btn-chip" aria-pressed="false">Eraser</button>
+            <button id="btn-undo" class="btn btn-chip">Undo mine</button>
+            <button id="btn-clear" class="btn btn-chip btn-danger">Clear</button>
+          </div>
+          <p class="fineprint">Draw together live — lines appear on both phones as you draw.</p>
+        </div>
+        <div class="doodle-wrap">
+          <canvas id="doodle-canvas"></canvas>
+        </div>
+      </section>
+
+      <!-- To-do -->
+      <section id="view-todo" class="view" hidden>
+        <form id="todo-form" class="todo-form">
+          <input id="todo-input" type="text" maxlength="200" autocomplete="off"
+                 placeholder="Add something…" aria-label="New to-do">
+          <button type="submit" class="btn btn-primary">Add</button>
+        </form>
+        <ul id="todo-list" class="todo-list"></ul>
+        <p id="todo-empty" class="empty-note">Nothing here yet. Add the first thing above.</p>
+      </section>
+
+      <!-- Settings -->
+      <section id="view-settings" class="view" hidden>
+        <div class="card">
+          <h2>You</h2>
+          <label class="field">
+            <span>Your name</span>
+            <input id="settings-name" type="text" maxlength="30">
+          </label>
+          <button id="btn-save-name" class="btn btn-secondary">Save name</button>
+        </div>
+
+        <div class="card">
+          <h2>Notifications</h2>
+          <p id="push-status" class="fineprint">Checking…</p>
+          <button id="btn-enable-push" class="btn btn-primary">Turn on notifications</button>
+          <div id="notify-toggles" class="notify-toggles"></div>
+          <p class="fineprint">These choices are yours only — your partner picks their own.</p>
+        </div>
+
+        <div class="card">
+          <h2>Install on your phone</h2>
+          <div id="install-help"></div>
+        </div>
+
+        <div class="card">
+          <h2>Our space</h2>
+          <p class="fineprint">Pairing code (for a new phone):</p>
+          <div class="pairing-code" id="settings-code">———</div>
+          <div class="btn-row">
+            <button id="btn-regen-code" class="btn btn-secondary">Make a fresh code</button>
+            <button id="btn-copy-code-2" class="btn btn-secondary">Copy code</button>
+          </div>
+          <p class="fineprint">A fresh code lets your partner re-pair a new phone.
+            Anyone with the code could join, so only share it with each other.</p>
+          <button id="btn-leave" class="btn btn-danger-outline">Leave this space</button>
+        </div>
+
+        <p class="version" id="version-line"></p>
+      </section>
+    </main>
+
+    <nav id="tabbar" aria-label="Main">
+      <button class="tab" data-tab="home"><span class="tab-emoji">🏠</span><span>Home</span></button>
+      <button class="tab" data-tab="chat"><span class="tab-emoji">💬</span><span>Chat</span><span id="chat-badge" class="badge" hidden></span></button>
+      <button class="tab" data-tab="doodle"><span class="tab-emoji">🎨</span><span>Doodle</span></button>
+      <button class="tab" data-tab="todo"><span class="tab-emoji">✅</span><span>To-do</span></button>
+      <button class="tab" data-tab="settings"><span class="tab-emoji">⚙️</span><span>Settings</span></button>
+    </nav>
+  </div>
+</div>
+
+<!-- Incoming love overlay -->
+<div id="love-overlay" hidden role="alertdialog" aria-label="Love received">
+  <div class="love-overlay-inner">
+    <div id="love-overlay-emoji">💜</div>
+    <div id="love-overlay-text"></div>
+    <button id="love-overlay-close" class="btn btn-primary btn-big">💜</button>
+  </div>
+</div>
+
+<div id="toast" hidden role="status"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
